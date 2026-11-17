@@ -168,7 +168,7 @@ const entries = (base: string): Entry[] => [
     when: 'Aug–Oct 2026', icon: 'apart', title: 'Apart Research', role: 'Two research sprints, two papers',
     body: (
       <>
-        <h4 className="s2-sub"><span>AI Collusion sprint · Oct 2026</span>Can you cut the wire between colluding AIs?</h4>
+        <h4 className="s2-sub"><span>AI Collusion sprint · Oct 2026 · top 10% of 392 entries</span>Can you cut the wire between colluding AIs?</h4>
         <p>
           Probes that read collusion from a model's activations score near-perfect, and ablating their directions looks
           devastating. I built Signal Table, a steganographic betting game where one model hides a signal in casino small
