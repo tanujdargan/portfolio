@@ -1,0 +1,95 @@
+#!/bin/sh
+# Check the commits being pushed, not only staged files.
+
+ROOT=$(git rev-parse --show-toplevel) || exit 1
+cd "$ROOT" || exit 1
+
+ZERO=0000000000000000000000000000000000000000
+FAILED=0
+CHECKED=0
+
+# Run the checker, or skip with a one-line note when it is not installed.
+run_checker() {
+  if [ -f "$ROOT/node_modules/rule-checker/dist/cli.js" ]; then
+    node "$ROOT/node_modules/rule-checker/dist/cli.js" "$@"
+    return $?
+  fi
+  if npx --no-install rule-checker --help >/dev/null 2>&1; then
+    npx --no-install rule-checker "$@"
+    return $?
+  fi
+  echo "rule-checker is not installed; skipping checks."
+  return 0
+}
+
+# Resolve the repository default branch name.
+default_branch() {
+  REF=$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)
+  if [ -n "$REF" ]; then
+    echo "${REF#refs/remotes/origin/}"
+    return 0
+  fi
+  if git rev-parse --verify --quiet origin/main >/dev/null; then
+    echo main
+    return 0
+  fi
+  echo main
+}
+
+# Fall back to commits since the merge-base with the default branch.
+fallback_from() {
+  TO=$1
+  BRANCH=$(default_branch)
+  BASE=""
+  if git rev-parse --verify --quiet "origin/$BRANCH" >/dev/null; then
+    BASE=$(git merge-base "$TO" "origin/$BRANCH" 2>/dev/null || true)
+  fi
+  if [ -z "$BASE" ] && git rev-parse --verify --quiet "$BRANCH" >/dev/null; then
+    BASE=$(git merge-base "$TO" "$BRANCH" 2>/dev/null || true)
+  fi
+  echo "$BASE"
+}
+
+# Check one from/to pair. Empty or unknown ranges use the merge-base fallback.
+check_range() {
+  FROM=$1
+  TO=$2
+  if [ -z "$TO" ] || [ "$TO" = "$ZERO" ]; then
+    return 0
+  fi
+  if [ -z "$FROM" ] || [ "$FROM" = "$ZERO" ] || ! git cat-file -e "$FROM^{commit}" 2>/dev/null; then
+    FROM=$(fallback_from "$TO")
+  fi
+  if [ -z "$FROM" ]; then
+    echo "rule-checker: could not determine the pushed range; skipping."
+    return 0
+  fi
+  run_checker repo --from "$FROM" --to "$TO"
+}
+
+# Git writes one line per ref: local_ref local_sha remote_ref remote_sha
+while read -r LOCAL_REF LOCAL_SHA REMOTE_REF REMOTE_SHA
+do
+  [ -z "$LOCAL_SHA" ] && continue
+  if [ "$LOCAL_SHA" = "$ZERO" ]; then
+    continue
+  fi
+  CHECKED=1
+  if [ -n "$REMOTE_SHA" ] && [ "$REMOTE_SHA" != "$ZERO" ]; then
+    check_range "$REMOTE_SHA" "$LOCAL_SHA" || FAILED=1
+  else
+    check_range "" "$LOCAL_SHA" || FAILED=1
+  fi
+done
+
+if [ "$CHECKED" -eq 0 ]; then
+  UPSTREAM=$(git rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null || true)
+  if [ -n "$UPSTREAM" ]; then
+    FROM=$(git rev-parse "$UPSTREAM" 2>/dev/null || true)
+    check_range "$FROM" HEAD || FAILED=1
+  else
+    check_range "" HEAD || FAILED=1
+  fi
+fi
+
+exit "$FAILED"

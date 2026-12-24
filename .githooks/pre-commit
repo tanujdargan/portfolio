@@ -1,0 +1,19 @@
+#!/bin/sh
+# Run the shared rule checker against staged changes.
+
+ROOT=$(git rev-parse --show-toplevel) || exit 1
+cd "$ROOT" || exit 1
+
+# Prefer the local install, then npx, and skip if the checker is missing.
+if [ -f "$ROOT/node_modules/rule-checker/dist/cli.js" ]; then
+  node "$ROOT/node_modules/rule-checker/dist/cli.js" repo --staged
+  exit $?
+fi
+
+if npx --no-install rule-checker --help >/dev/null 2>&1; then
+  npx --no-install rule-checker repo --staged
+  exit $?
+fi
+
+echo "rule-checker is not installed; skipping checks."
+exit 0
